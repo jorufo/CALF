@@ -14,10 +14,11 @@ export(perm_target_cv.calf)
 export(write.calf)
 export(write.calf_randomize)
 export(write.calf_subset)
-import(data.table)
 import(ggplot2)
+importFrom(data.table,fwrite)
 importFrom(stats,
   cor,
+  pt,
   t.test
 )
 importFrom(utils,write.table)

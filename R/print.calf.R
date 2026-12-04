@@ -1,84 +1,59 @@
-#'@method print calf
-#'@export
-print.calf <- function(x, ...){
-  if (x$randomize == TRUE) cat("Randomized Output:", "\n", "\n")
-  if (!is.null(x$proportion)) cat("Proportion of Data:", x$proportion, "\n", "\n")
-  print.data.frame(x$selection, row.names = FALSE, check.names = FALSE)
+print_calf_fit <- function(x) {
+  print.data.frame(x$selection, row.names = FALSE)
   if (x$targetVec == "binary") {
     cat("\nAUC:", x$auc)
-   if (x$optimize == "pval") cat("\nFinal p-value:", x$finalBest)
+    if (x$optimize == "pval") cat("\nFinal p-value:", x$finalBest)
   } else {
     cat("\nFinal Correlation:", x$finalBest)
   }
+  cat("\n")
+  invisible(x)
+}
+
+print_calf_replicates <- function(x, heading) {
+  cat(heading, "Output Across", x$times,
+      if (x$times == 1L) "Replication:" else "Replications:", "\n\n")
+  if (x$times == 1L) return(print_calf_fit(x))
+  print.data.frame(x$multiple, row.names = FALSE)
+  if (x$targetVec == "binary") {
+    metrics <- as.data.frame(x$auc)
+    names(metrics) <- "AUC"
+    if (x$optimize == "pval") metrics[["p-value"]] <- x$finalBest
+    print.data.frame(metrics, row.names = FALSE)
+  } else {
+    cat("\nFinal Correlations:\n", round(x$finalBest, digits = 4), "\n")
+  }
+  invisible(x)
+}
+
+#'@method print calf
+#'@export
+print.calf <- function(x, ...) {
+  if (isTRUE(x$randomize)) cat("Randomized Output:\n\n")
+  if (!is.null(x$proportion)) cat("Proportion of Data:", x$proportion, "\n\n")
+  print_calf_fit(x)
 }
 
 #'@method print calf_randomize
 #'@export
-print.calf_randomize <- function(x, ...){
-  if (x$times == 1) {
-    cat("Randomized Output Across", x$times, "Replication:", "\n", "\n")
-    print.data.frame(x$selection, row.names = FALSE, check.names = FALSE)
-    if (x$targetVec == "binary") {
-      cat("\nAUC:", x$auc)
-      if (x$optimize == "pval") cat("\nFinal p-value:", x$finalBest)
-    } else {
-      cat("\nFinal Correlation:", x$finalBest)
-    }
-  } else {
-    cat("Randomized Output Across", x$times, "Replications:", "\n", "\n")
-    print.data.frame(x$multiple, row.names = FALSE, check.names = FALSE)
-    if (x$targetVec == "binary"){
-      cat("\n", "\n")
-      print.data.frame(x$auc, row.names = F)
-    } else {
-      cat("\nFinal Correlations:", "\n",
-          round(x$finalBest, digits = 4))
-    }
-  }
+print.calf_randomize <- function(x, ...) {
+  print_calf_replicates(x, "Randomized")
 }
-
 
 #'@method print calf_subset
 #'@export
-print.calf_subset <- function(x, ...){
-  if (x$times == 1) {
-    cat("Proportion =", x$proportion, "Output Across", x$times, "Replication:", "\n", "\n")
-    print.data.frame(x$selection, row.names = FALSE, check.names = FALSE)
-    if (x$targetVec == "binary") {
-      cat("\nAUC:", x$auc)
-      cat("\nFinal p-value:", x$finalBest)
-    } else {
-      cat("\nFinal Correlation:", x$finalBest)
-    }
-  } else {
-    cat("Proportion =", x$proportion, "Output Across", x$times, "Replications:", "\n", "\n")
-    print.data.frame(x$multiple, row.names = FALSE)
-    if (x$targetVec == "binary"){
-      cat("\n", "\n")
-      print.data.frame(x$auc, row.names = F, check.names = FALSE)
-    }
-  }
+print.calf_subset <- function(x, ...) {
+  print_calf_replicates(x, paste("Proportion =", paste(x$proportion, collapse = ", ")))
 }
-
-
-
 
 #'@method print calf_exact_binary_subset
 #'@export
-print.calf_exact_binary_subset <- function(x, ...){
-  if (x$times == 1) {
-    cat("Proportion =", x$proportion, "Output Across", x$times, "Replication:", "\n", "\n")
-    print.data.frame(x$selection, row.names = FALSE, check.names = FALSE)
-    
-    cat("\nAUC:", x$auc)
-    cat("\nFinal p-value:", x$finalBest)
-    
+print.calf_exact_binary_subset <- function(x, ...) {
+  if (all(c("control", "case") %in% names(x$proportion))) {
+    heading <- paste("Proportion of controls =", format(x$proportion[["control"]]),
+                     "and cases =", format(x$proportion[["case"]]))
   } else {
-    cat("Proportion =", x$proportion, "Output Across", x$times, "Replications:", "\n", "\n")
-    print.data.frame(x$multiple, row.names = FALSE)
-    
-    cat("\n", "\n")
-    print.data.frame(x$auc, row.names = F, check.names = FALSE)
-    
+    heading <- paste("Proportion =", paste(x$proportion, collapse = ", "))
   }
+  print_calf_replicates(x, heading)
 }

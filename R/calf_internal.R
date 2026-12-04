@@ -1,346 +1,176 @@
-calf_score <- function(target, values, targetVector, optimize) {
-  if (targetVector == "nonbinary") {
-    value <- suppressWarnings(cor(target, values))
-    return(if (is.finite(value) && value > 0) 1 / value else Inf)
-  }
-  caseVar <- values[target == 1]
-  ctrlVar <- values[target == 0]
-  if (optimize == "auc") {
-    value <- compute.auc(caseVar, ctrlVar)
-    return(if (is.finite(value) && value > 0) 1 / value else Inf)
-  }
-  value <- tryCatch(suppressWarnings(t.test(caseVar, ctrlVar)$p.value),
-                    error = function(e) NA_real_)
-  if (is.finite(value)) value else Inf
+calf_numeric_data <- function(data) {
+  if (!is.data.frame(data) && !is.matrix(data))
+    stop("CALF ERROR: data must be a matrix or data frame.")
+  data <- as.data.frame(data)
+  numeric_column <- function(x) is.numeric(x) && is.null(dim(x))
+  if (ncol(data) < 2L || !all(vapply(data, numeric_column, logical(1))))
+    stop("CALF ERROR: Supply a numeric target and at least one numeric marker.")
+  if (!all(vapply(data, function(x) all(is.finite(x)), logical(1))))
+    stop("CALF ERROR: Data must contain only finite, non-missing values.")
+  data
 }
 
-calf_internal <- function(data,
-                          nMarkers,
-                          randomize  = FALSE,
-                          proportion = NULL,
-                          times,
-                          targetVector = "binary",
-                          optimize = "pval",
-                          verbose = FALSE){
-  
-  
-  # getting rid of global variable warning -------------------------- #
-  x = NULL
-  y = NULL
-  refx = NULL
-  refy = NULL
-  
+# Rank counts give half credit to ties. During fitting either orientation is
+# allowed. For validation, the caller has already applied the training direction.
+compute.auc <- function(caseVar, ctrlVar, directional = FALSE) {
+  nCase <- as.double(length(caseVar))
+  pairs <- nCase * length(ctrlVar)
+  ranks <- rank(c(caseVar, ctrlVar), ties.method = "average")
+  wins <- sum(ranks[seq_along(caseVar)]) - nCase * (nCase + 1) / 2
+  if (!directional) wins <- max(wins, pairs - wins)
+  wins / pairs
+}
+
+# Compute the two-sided probability in log space. Welch degrees of freedom
+# depend on the candidate, so the t statistic alone cannot rank predictors.
+calf_welch_log_p <- function(caseVar, ctrlVar) {
+  test <- tryCatch(suppressWarnings(t.test(caseVar, ctrlVar, alternative = "two.sided")),
+                   error = function(e) NULL)
+  if (is.null(test) || !is.finite(test$statistic) || !is.finite(test$parameter))
+    return(NA_real_)
+  logTail <- pt(-abs(unname(test$statistic)), df = unname(test$parameter), log.p = TRUE)
+  min(0, log(2) + logTail)
+}
+
+# All three search scores increase with improvement.
+calf_score <- function(target, values, targetVector, optimize) {
   if (targetVector == "nonbinary")
-      optimize <- NULL
-  
-  # setting up some initial values -----------------------------------#
-  if ((!is.data.frame(data) && !is.matrix(data)) || ncol(data) < 2L ||
-      nrow(data) < 3L || any(!vapply(as.data.frame(data), is.numeric, logical(1)))) {
-    stop("CALF ERROR: Data are not numeric. Please check that data were read in correctly.")
-  }
-  if (anyNA(data) || any(!is.finite(as.matrix(data))))
-    stop("CALF ERROR: Data must contain only finite, non-missing values.")
-  if (length(nMarkers) != 1L || !is.finite(nMarkers) ||
-      nMarkers != as.integer(nMarkers) || nMarkers < 1L)
-    stop("CALF ERROR: nMarkers must be a positive integer.")
+    return(suppressWarnings(cor(target, values)))
+  caseVar <- values[target == 1]
+  ctrlVar <- values[target == 0]
+  if (optimize == "auc") return(compute.auc(caseVar, ctrlVar))
+  -calf_welch_log_p(caseVar, ctrlVar)
+}
+
+calf_internal <- function(data, nMarkers, randomize = FALSE, proportion = NULL,
+                          times, targetVector = "binary", optimize = "pval",
+                          verbose = FALSE) {
+  data <- calf_numeric_data(data)
+  if (nrow(data) < 3L)
+    stop("CALF ERROR: At least three observations are required.")
+  if (length(nMarkers) != 1L || !is.numeric(nMarkers) || !is.finite(nMarkers) ||
+      nMarkers != floor(nMarkers) || nMarkers < 1 || nMarkers >= ncol(data))
+    stop("CALF ERROR: nMarkers must be an integer between 1 and the number of markers.")
   if (length(targetVector) != 1L || !targetVector %in% c("binary", "nonbinary"))
     stop("CALF ERROR: targetVector must be 'binary' or 'nonbinary'.")
-  if (targetVector == "binary" && !all(data[, 1] %in% c(0, 1)))
+  binary <- targetVector == "binary"
+  if (binary && !all(data[[1L]] %in% c(0, 1)))
     stop("CALF ERROR: Binary targets must contain only zero and one.")
-  if (targetVector == "binary" && !optimize %in% c("pval", "auc"))
+  if (binary && (length(optimize) != 1L || !optimize %in% c("pval", "auc")))
     stop("CALF ERROR: Binary optimize must be 'pval' or 'auc'.")
-  
-  
-  nVars <- ncol(data) - 1
-  dNeg  <- data[ ,2:ncol(data), drop = FALSE]
-  dNeg  <- dNeg * - 1
-  data  <- data.frame(data, dNeg, check.names = FALSE)
-  
-  if (nMarkers > nVars){
-    stop(paste0("CALF ERROR: Requested number of markers is larger than the number of markers in data set. ",
-                "Please revise this value or make sure your data were read in properly."))
-  }
-  
-  if (randomize == TRUE) data[ ,1] <- sample(data[ ,1])
-  
+  if (!binary) optimize <- NULL
+
+  if (randomize) data[[1L]] <- sample(data[[1L]])
   if (!is.null(proportion)) {
     if (length(proportion) < 1L || length(proportion) > 2L ||
         any(!is.finite(proportion)) || any(proportion <= 0 | proportion > 1) ||
-        (targetVector == "nonbinary" && length(proportion) != 1L))
+        (!binary && length(proportion) != 1L))
       stop("CALF ERROR: Invalid sampling proportion.")
-    
-    if (targetVector == "binary") {
-      
-      ctrlRows  <- which(data[ ,1] == 0)
-      caseRows  <- which(data[ ,1] == 1)
-      
-      # calculate number of case and control to keep
-      
-      if(length(proportion) == 2) {
-        
-        nCtrlKeep <- round(length(ctrlRows)*proportion[1], digits = 0)
-        nCaseKeep <- round(length(caseRows)*proportion[2], digits = 0)
-        
-      } else {
-        
-        nCtrlKeep <- round(length(ctrlRows)*proportion, digits = 0)
-        nCaseKeep <- round(length(caseRows)*proportion, digits = 0)
-        
-      }
-      
-      # sample randomly rows of case and control to keep, record rows to keep
-      if (min(nCtrlKeep, nCaseKeep) < 2L)
+    if (binary) {
+      controls <- which(data[[1L]] == 0)
+      cases <- which(data[[1L]] == 1)
+      kept <- round(c(length(controls), length(cases)) * proportion)
+      if (any(kept < 2L))
         stop("CALF ERROR: At least two cases and controls must be retained.")
-      keepRows <- c(sample(ctrlRows, nCtrlKeep), sample(caseRows, nCaseKeep))
-      
-      # subset original data to keep these rows
-      data      <- data[keepRows, , drop = FALSE]
-      
+      rows <- c(sample(controls, kept[1L]), sample(cases, kept[2L]))
     } else {
-      
-      nDataKeep <- round(nrow(data)*proportion, digits = 0)
-      if (nDataKeep < 3L)
+      kept <- round(nrow(data) * proportion)
+      if (kept < 3L)
         stop("CALF ERROR: At least three observations must be retained.")
-      keepRows <- sample(seq_len(nrow(data)), nDataKeep)
-      data <- data[keepRows, , drop = FALSE]
-      
+      rows <- sample.int(nrow(data), kept)
     }
-    
+    data <- data[rows, , drop = FALSE]
   }
-  
-  real  <- data[ ,1]
-  realMarkers <- data[ , 2:ncol(data), drop = FALSE]
-  ctrl  <- data[data[ ,1] == 0, 2:ncol(data), drop = FALSE]
-  case  <- data[data[ ,1] == 1, 2:ncol(data), drop = FALSE]
-  if (targetVector == "binary" && (nrow(ctrl) < 2L || nrow(case) < 2L))
+
+  target <- data[[1L]]
+  if (binary && (sum(target == 0) < 2L || sum(target == 1) < 2L))
     stop("CALF ERROR: At least two cases and two controls are required.")
-  indexNegPos <- rep(0, (nVars*2))
-  # end of setting up some initial values ----------------------------#
-  
-  # initial loop to establish first optimal marker -------------------#
-  allCrit <- numeric()
-  for (i in 1:(nVars*2)){
-    allCrit[i] <- calf_score(real, realMarkers[, i], targetVector, optimize)
-  }
-  if (!any(is.finite(allCrit)))
-    stop("CALF ERROR: No marker has a valid optimization score.")
-  
-  # end of initial loop ----------------------------------------------#
-  
-  keepMarkers  <- names(realMarkers)[which.min(allCrit)]
-  bestCrit     <- min(allCrit)
-  keepIndex    <- which.min(allCrit)
-  
-  if (verbose == TRUE) {
-    
-    if(targetVector == "binary") {
-      
-      if (optimize == "pval"){
-        cat("Selected:", keepMarkers,
-            paste0("p value = ", round(bestCrit, digits = 15), "\n"))
-      } else if (optimize == "auc"){
-        cat("Selected:", keepMarkers,
-            paste0("AUC = ", round((1/bestCrit), digits = 15), "\n"))
-      }
-      
-    } else if (targetVector == "nonbinary") {
-        cat("Selected:", keepMarkers,
-            paste0("Correlation = ", round((1/bestCrit), digits = 15), "\n"))
-    }
-  }
-  
-  # second loop to add another marker --------------------------------#
-  if (nMarkers != 1){
-    allCrit  <- numeric()
-    realPrev <- realMarkers[ ,keepIndex]
-    casePrev <- case[ ,keepIndex]
-    ctrlPrev <- ctrl[ ,keepIndex]
-    for (i in 1:(nVars*2)){
-      # Check the indicies and complement for the postive values, else the negative ones
-      if( i >= 1 && i <= nVars ) {
-        # ensure an index or its complement is not being used if already chosen 
-        if (i != keepIndex && (nVars+i) != keepIndex){
-          caseVar <- casePrev + case[ ,i]
-          ctrlVar <- ctrlPrev + ctrl[ ,i]
-          realVar <- realPrev + realMarkers[ ,i]
-          crit <- calf_score(real, realVar, targetVector, optimize)
-        } else {
-          crit <- NA
-        }
-      } else if( i >= (nVars+1) && i <= 2*nVars) {
-        # ensure an index or its complement is not being used if already chosen 
-        if (i != keepIndex && (i-nVars) != keepIndex){
-          caseVar <- casePrev + case[ ,i]
-          ctrlVar <- ctrlPrev + ctrl[ ,i]
-          realVar <- realPrev + realMarkers[ ,i]
-          crit <- calf_score(real, realVar, targetVector, optimize)
-        } else {
-          crit <- NA
-        }
-      } else {
-        crit <- NA  # Should really never get here
-      }
-      allCrit[i] <- crit
-    }
-    # end of second loop ----------------------------------------------#
-    
-    # An absent valid candidate is a normal termination condition.
-    continue <- any(is.finite(allCrit)) &&
-      bestCrit[length(bestCrit)] > min(allCrit, na.rm = TRUE)
-    
-    
-    if (continue == TRUE){
-      keepMarkers  <- append(keepMarkers, names(realMarkers)[which.min(allCrit)])
-      bestCrit     <- append(bestCrit, min(allCrit, na.rm = TRUE))
-      keepIndex    <- append(keepIndex, which.min(allCrit))
-      
-      if (length(keepMarkers) == nMarkers) continue <- FALSE
-    }
-    
-    if (verbose == TRUE) {
-      
-      if(targetVector == "binary") {
+  markers <- data[-1L]
+  available <- seq_along(markers)
+  selected <- integer()
+  weights <- numeric()
+  scores <- numeric(length(target))
+  pval <- binary && optimize == "pval"
+  # The empty model has Welch p = 1, AUC = 0.5 or correlation score = 0.
+  bestScore <- if (binary && !pval) 0.5 else 0
+  metric <- if (!binary) "Correlation" else if (pval) "p value" else "AUC"
 
-        if (optimize == "pval"){
-          cat("Selected:", keepMarkers[length(keepMarkers)],
-              paste0("p value = ", round(bestCrit[length(bestCrit)], digits = 15), "\n"))
-        } else if (optimize == "auc"){
-          cat("Selected:", keepMarkers[length(keepMarkers)],
-              paste0("AUC = ", round((1/bestCrit[length(bestCrit)]), digits = 15), "\n"))
+  for (step in seq_len(nMarkers)) {
+    nextScore <- -Inf
+    nextIndex <- 0L
+    # The first binary weight is +1 by convention. Otherwise try both
+    # signs within each original column so an exact tie goes to the first.
+    signs <- if (binary && step == 1L) 1 else c(1, -1)
+    for (j in available) {
+      for (sign in signs) {
+        candidate <- scores + sign * markers[[j]]
+        value <- calf_score(target, candidate, targetVector, optimize)
+        if (is.finite(value) && value > nextScore) {
+          nextScore <- value
+          nextIndex <- j
+          nextWeight <- sign
         }
-        
-      } else if (targetVector == "nonbinary") {
-        cat("Selected:", keepMarkers[length(keepMarkers)],
-            paste0("Correlation = ", round((1/bestCrit[length(bestCrit)]), digits = 15), "\n"))
       }
-    
     }
-    
-    # loop for third through nMarker ----------------------------------#
-    while (continue == TRUE){
-      allCrit  <- numeric()
-      casePrev <- rowSums(case[ ,keepIndex, drop = FALSE])
-      ctrlPrev <- rowSums(ctrl[ ,keepIndex, drop = FALSE])
-      realPrev <- rowSums(realMarkers[ ,keepIndex, drop = FALSE])
-      for (i in 1:(nVars*2)){
-        if( i >= 1 && i <= nVars ) {
-          if ( !(i %in% keepIndex) && !((nVars+i) %in% keepIndex) ){
-            caseVar <- casePrev + case[ ,i]
-            ctrlVar <- ctrlPrev + ctrl[ ,i]
-            realVar <- realPrev + realMarkers[ ,i]
-              crit <- calf_score(real, realVar, targetVector, optimize)
-          } else {
-            crit <- NA
-          }
-        } else if( i >= (nVars+1) && i <= 2*nVars) {
-          if ( !(i %in% keepIndex) && !((i-nVars) %in% keepIndex) ){
-            caseVar <- casePrev + case[ ,i]
-            ctrlVar <- ctrlPrev + ctrl[ ,i]
-            realVar <- realPrev + realMarkers[ ,i]
-              crit <- calf_score(real, realVar, targetVector, optimize)
-          } else {
-            crit <- NA
-          }
-        } else {
-          crit <- NA  # Should really never get here
-        }
-        
-        allCrit[i] <- crit
-      }
-      continue <- any(is.finite(allCrit)) &&
-        bestCrit[length(bestCrit)] > min(allCrit, na.rm = TRUE)
+    if (nextIndex == 0L && step == 1L)
+      stop("CALF ERROR: No marker has a valid optimization score.")
+    if (nextScore <= bestScore) break
+    selected <- c(selected, nextIndex)
+    weights <- c(weights, nextWeight)
+    chosen <- markers[[nextIndex]]
+    scores <- scores + nextWeight * chosen
+    bestScore <- nextScore
+    if (verbose)
+      cat("Selected:", names(markers)[nextIndex], metric, "=",
+          if (pval) exp(-bestScore) else bestScore, "\n")
+    if (step == nMarkers) break
 
-      if (continue == TRUE){
-        keepMarkers  <- append(keepMarkers, names(realMarkers)[which.min(allCrit)])
-        bestCrit     <- append(bestCrit, min(allCrit, na.rm = TRUE))
-        keepIndex    <- append(keepIndex, which.min(allCrit))
-        continue     <- bestCrit[length(bestCrit)] < bestCrit[length(bestCrit)-1]
-        if (verbose == TRUE) {
-          
-          if(targetVector == "binary") {
-            if (optimize == "pval"){
-              cat("Selected:", keepMarkers[length(keepMarkers)],
-                  paste0("p value = ", round(bestCrit[length(bestCrit)], digits = 15), "\n"))
-            } else if (optimize == "auc"){
-              cat("Selected:", keepMarkers[length(keepMarkers)],
-                  paste0("AUC = ", round((1/bestCrit[length(bestCrit)]), digits = 15), "\n"))
-            }
-          } else if (targetVector == "nonbinary") {
-            cat("Selected:", keepMarkers[length(keepMarkers)],
-                paste0("Correlation = ", round((1/bestCrit[length(bestCrit)]), digits = 15), "\n"))
-          }
-          
-        }
-      }
-      
-      if (length(keepMarkers) == nMarkers) continue <- FALSE
-    }
+    # Including the same measured predictor twice could give it weight 2.
+    # With +/- weights an exact sign-reversed copy gives the same choices.
+    opposite <- -as.double(chosen)
+    equivalent <- vapply(markers[available], function(x) {
+      all(x == chosen) || all(x == opposite)
+    }, logical(1))
+    available <- available[!equivalent]
+    if (!length(available)) break
   }
-  
-  if (verbose == TRUE) cat("\n")
-  
-  indexNegPos[keepIndex] <- ifelse(keepIndex > nVars, -1, 1)
-  finalIndex   <- ifelse(keepIndex <= nVars, keepIndex, keepIndex - nVars)
-  finalMarkers <- data.frame(names(case)[finalIndex], indexNegPos[keepIndex], check.names = FALSE)
-  names(finalMarkers) <- c("Marker","Weight")
-  
-  if (targetVector == "nonbinary" || optimize == "auc") {
-    finalBestCrit <- 1 / bestCrit[length(bestCrit)]
-  } else {
-    finalBestCrit <- bestCrit[length(bestCrit)]
-  }
-  ## AUC -------------------------------------------------------------#
-  # create function value for each individual
-  if (targetVector == "binary"){
-    scores <- round(rowSums(realMarkers[, keepIndex, drop = FALSE]), 8)
-    labels <- data[, 1]
-    auc <- compute.auc(scores[labels == 1], scores[labels == 0])
-    # CALF reports the better of both score orientations.
-    ranks <- rank(round(scores, 8), ties.method = "average")
-    ncase <- sum(labels == 1)
-    nctrl <- sum(labels == 0)
-    caseAuc <- (sum(ranks[labels == 1]) - ncase * (ncase + 1) / 2) /
-      (ncase * nctrl)
-    if (caseAuc < 0.5) scores <- -scores
+
+  logPValue <- if (pval) -bestScore else NULL
+  finalBest <- if (pval) exp(logPValue) else bestScore
+  auc <- aucDirection <- searchDirection <- rocPlot <- NULL
+  if (binary) {
+    cases <- target == 1
+    caseAuc <- compute.auc(scores[cases], scores[!cases], directional = TRUE)
+    searchDirection <- if (caseAuc < 0.5) -1L else 1L
+    weights <- searchDirection * weights
+    scores <- searchDirection * scores
+    # Older callers multiply the returned weights by aucDirection.
+    # The returned weights now include the training orientation.
+    aucDirection <- 1L
+    auc <- compute.auc(scores[cases], scores[!cases], directional = TRUE)
     ord <- order(scores, decreasing = TRUE)
-    orderedScores <- scores[ord]
-    orderedLabels <- labels[ord]
-    # Tied observations enter at the same threshold.
-    lastOfTie <- !duplicated(orderedScores, fromLast = TRUE)
+    lastOfTie <- !duplicated(scores[ord], fromLast = TRUE)
     rocData <- data.frame(
-      x = c(0, cumsum(orderedLabels == 0)[lastOfTie] / nctrl),
-      y = c(0, cumsum(orderedLabels == 1)[lastOfTie] / ncase)
+      x = c(0, cumsum(!cases[ord])[lastOfTie] / sum(!cases)),
+      y = c(0, cumsum(cases[ord])[lastOfTie] / sum(cases))
     )
+    x <- y <- NULL
     rocPlot <- ggplot(rocData, aes(x = x, y = y)) +
-      geom_step(linewidth = 1) +
+      geom_path(linewidth = 1) +
       geom_abline(intercept = 0, slope = 1, colour = "red", linewidth = 1.5) +
       scale_x_continuous(limits = c(0, 1)) +
       scale_y_continuous(limits = c(0, 1)) +
       theme_bw() +
       ylab("True Positive Rate (Sensitivity)") +
       xlab("False Positive Rate (1 - Specificity)")
-  } else {
-    auc     <- NULL
-    rocPlot <- NULL
   }
-  est       <- list(selection  = finalMarkers,
-                    auc        = auc,
-                    randomize  = randomize,
-                    proportion = proportion,
-                    targetVec  = targetVector,
-                    rocPlot    = rocPlot,
-                    finalBest  = finalBestCrit,
-                    optimize   = optimize)
+  finalMarkers <- data.frame(Marker = names(markers)[selected], Weight = weights,
+                             stringsAsFactors = FALSE)
+  est <- list(selection = finalMarkers, auc = auc, randomize = randomize,
+              proportion = proportion, targetVec = targetVector, rocPlot = rocPlot,
+              finalBest = finalBest, optimize = optimize, markerIndex = selected,
+              aucDirection = aucDirection, searchDirection = searchDirection,
+              logPValue = logPValue)
   class(est) <- "calf"
-  return(est)
-}
-
-compute.auc <- function(caseVar, ctrlVar){
-  funcValue <- c(caseVar, ctrlVar)
-  funcValue <- round(funcValue, digits = 8)
-  ranks     <- rank(funcValue, ties.method = "average")
-  caseFunc  <- sum(ranks[1:length(caseVar)]) - length(caseVar)*(length(caseVar)+1)/2
-  ctrlFunc  <- sum(ranks[(length(caseVar)+1):length(ranks)]) - length(ctrlVar)*(length(ctrlVar)+1)/2
-  auc       <- round(max(ctrlFunc, caseFunc)/(caseFunc + ctrlFunc), digits = 4)
-  return(auc)
+  est
 }

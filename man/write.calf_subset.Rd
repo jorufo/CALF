@@ -7,10 +7,11 @@
 write.calf_subset(x, filename)
 }
 \arguments{
-\item{x}{A CALF subset data frame.}
+\item{x}{A CALF subset result.}
 
-\item{filename}{The output filename}
+\item{filename}{The output filename.}
 }
 \description{
-Writes output of the CALF subset dataframe
+Write the last selection, selection frequencies for repeated fits,
+and the fitted metric for each replication as separate CSV tables.
 }

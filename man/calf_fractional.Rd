@@ -37,5 +37,6 @@ rocPlot. A plot object from ggplot2 for the receiver operating curve.
 Randomly selects from binary input provided to data parameter while ensuring the requested proportions of case and control variables are used and runs Coarse Approximation Linear Function.
 }
 \examples{
-calf_fractional(data = CaseControl, nMarkers = 6, controlProportion = .8, caseProportion = .4)
+calf_fractional(data = CaseControl, nMarkers = 6,
+               controlProportion = .8, caseProportion = .4)
 }

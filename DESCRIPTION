@@ -1,8 +1,8 @@
 Package: CALF
 Type: Package
 Title: Coarse Approximation Linear Function
-Version: 1.2.0
-Date: 2026-11-10
+Version: 1.3.0
+Date: 2026-12-04
 Authors@R: c(
     person("Stephanie", "Lane",
            role = "aut"),
@@ -16,8 +16,8 @@ Authors@R: c(
     )
 Description: Contains greedy algorithms for coarse approximation linear functions.
 License: GPL-2
-Imports: data.table, ggplot2
+Imports: data.table, ggplot2, stats, utils
 LazyData: TRUE
 Encoding: UTF-8
 NeedsCompilation: no
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

@@ -14,7 +14,7 @@ calf_randomize(
 )
 }
 \arguments{
-\item{data}{Matrix or data frame. Must be binary data such that the first column must contain case/control dummy coded variable, as function is only approprite for binary data.}
+\item{data}{Numeric matrix or data frame with the response in the first column and markers in the remaining columns.}
 
 \item{nMarkers}{Maximum number of markers to include in creation of sum.}
 
@@ -32,9 +32,19 @@ A data frame containing the chosen markers and their assigned weight (-1 or 1)
 The optimal AUC, pval, or correlation for the classification.
 
 aucHist A histogram of the AUCs across replications, if applicable.
+
+\code{observedMetric} is the score from the original outcomes. \code{empiricalPValue}
+is (E + 1) / (times + 1), where E counts shuffled fits with a strictly smaller Welch
+p-value or a strictly larger AUC or correlation. A tied score does not count as superior.
+For Welch fits, \code{observedLogPValue} is the natural log of the original p-value.
+
+For repeated fits, \code{multiple} contains a row for each selected
+marker and weight combination, with its selection frequency. Summing over
+the two signs gives the total number of selections for a marker.
+For Welch fits, \code{logPValue} gives one natural-log p-value per replication.
 }
 \description{
-Randomly selects from binary input provided to data parameter and runs Coarse Approximation Linear Function.
+Fit CALF repeatedly after permuting the entire response vector.
 }
 \examples{
 calf_randomize(data = CaseControl, nMarkers = 6, targetVector = "binary", times = 5)
