@@ -7,10 +7,10 @@
 write.calf(x, filename)
 }
 \arguments{
-\item{x}{A CALF data frame.}
+\item{x}{A CALF fit.}
 
-\item{filename}{The output filename}
+\item{filename}{The output filename.}
 }
 \description{
-Writes output of the CALF dataframe
+Write the selected markers and their weights, followed by the fitted metric.
 }

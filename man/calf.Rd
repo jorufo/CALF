@@ -18,11 +18,23 @@ calf(data, nMarkers, targetVector, optimize = "pval", verbose = FALSE)
 \item{verbose}{Logical. Indicate TRUE to print activity at each iteration to console. Defaults to FALSE.}
 }
 \value{
-A data frame containing the chosen markers and their assigned weight (-1 or 1)
-
-The optimal AUC, pval, or correlation for the classification.
-
-If targetVector is binary, rocPlot. A plot object from ggplot2 for the receiver operating curve.
+A fitted model with the following components.
+\describe{
+  \item{\code{selection}}{Markers in selection order and their weights.
+  For binary fits, sum the predictors multiplied by these weights to reproduce
+  the score used for the ROC curve.}
+  \item{\code{markerIndex}}{One-based predictor positions in selection order.
+  The response column is excluded when numbering predictors.}
+  \item{\code{finalBest}}{Training AUC, two-sided Welch p-value, or Pearson
+  correlation, according to the criterion.}
+  \item{\code{logPValue}}{Natural log of the Welch p-value, available for
+  p-value fits even when the ordinary probability rounds to zero.}
+  \item{\code{auc}, \code{rocPlot}}{Training AUC and ROC curve for binary fits.}
+  \item{\code{aucDirection}}{One for binary fits. The returned weights
+  already include the training orientation.}
+  \item{\code{searchDirection}}{Multiply the returned binary weights by this
+  sign to recover the original greedy search weights.}
+}
 }
 \description{
 Coarse Approximation Linear Function

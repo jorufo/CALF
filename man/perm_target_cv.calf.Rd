@@ -25,15 +25,29 @@ perm_target_cv.calf(
 
 \item{targetVector}{Indicate "binary" for target vector with two options (e.g., case/control). Indicate "nonbinary" for target vector with real numbers.}
 
-\item{optimize}{Criteria to optimize if targetVector = "binary." Indicate "pval" to optimize the p-value corresponding to the t-test distinguishing case and control. Indicate "auc" to optimize the AUC.  Defaults to pval.}
+\item{optimize}{Use "pval" or "auc" for a binary target and "corr" for a nonbinary target.}
 
-\item{outputPath}{The path where files are to be written as output, default is NULL meaning no files will be written.  When targetVector is "binary" file binary.csv will be output in the provided path, showing the reults.  When targetVector is "nonbinary" file nonbinary.csv will be output in the provided path, showing the results.  In the same path, the kept and unkept variables from the last iteration, will be output, prefixed with the targetVector type "binary" or "nonbinary" followed by Kept and Unkept and suffixed with .csv.  Two files containing the results from each run have List in the filenames and suffixed with .txt.}
+\item{outputPath}{An existing directory for optional output. The default writes no files.
+The binary.csv or nonbinary.csv file contains the returned matrix. The Kept
+and Unkept CSV files contain the final split. For each binary run the files
+aucKeptList.txt and AUCUnkeptList.txt give the training and held-out AUCs.
+Welch runs also write pvalKeptList.txt and pvalUnkeptList.txt. Continuous
+runs write corrKeptList.txt and corrUnkeptList.txt.}
 }
 \value{
-A data frame containing "times" rows of CALF runs where each row represents a run of CALF on a randomized "proportion" of "data".  Colunns start with the numer selected for the run, followed by AUC or pval and then all markers from "data".  An entry in a marker column signifys a chosen marker for a particular run (a row) and their assigned coarse weight (-1, 0, or 1).
+A numeric matrix with one row per split. Its columns give the number
+of selected markers, the held-out AUC and/or Welch p-value or Pearson
+correlation, and the training-derived weights in original predictor order.
+A held-out AUC can be below 0.5. The data frames \code{attr(result, "training")}
+and \code{attr(result, "heldout")} give the metrics for each side of every
+split. Both include \code{logPValue} for Welch fits. The held-out binary
+\code{direction} multiplier is 1 because the weights include the training
+orientation. An undefined held-out Welch test or correlation gives \code{NA}.
 }
 \description{
-Performs cross-validation using CALF data input and randomizes the target column with each iteration of the loop, controlled by 'times'.
+On each replication, shuffle the entire original outcome vector before drawing
+the training and held-out subsets. Stratify binary splits using the shuffled labels.
+Both subsets use the outcomes from that same permutation.
 }
 \examples{
 \dontrun{

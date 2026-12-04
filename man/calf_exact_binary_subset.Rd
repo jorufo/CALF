@@ -35,10 +35,17 @@ A data frame containing the chosen markers and their assigned weight (-1 or 1)
 The optimal AUC or pval for the classification. If multiple replications are requested, a data.frame containing all optimized values across all replications is returned.
 
 aucHist A histogram of the AUCs across replications, if applicable.
+
+For repeated fits, \code{multiple} contains a row for each selected
+marker and weight combination, with its selection frequency. Summing over
+the two signs gives the total number of selections for a marker.
+For Welch fits, \code{logPValue} gives one natural-log p-value per replication.
+\code{proportion} contains the sampled fractions named control and case.
 }
 \description{
 Runs Coarse Approximation Linear Function on a random subset of binary data provided, with the ability to precisely control the number of case and control data used.
 }
 \examples{
-calf_exact_binary_subset(data = CaseControl, nMarkers = 6, nCase = 5, nControl = 8, times = 5)
+calf_exact_binary_subset(data = CaseControl, nMarkers = 6,
+                      nCase = 5, nControl = 8, times = 5)
 }

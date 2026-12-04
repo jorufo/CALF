@@ -35,6 +35,11 @@ A data frame containing the chosen markers and their assigned weight (-1 or 1)
 The optimal AUC, pval, or correlation for the classification. If multiple replications are requested, a data.frame containing all optimized values across all replications is returned.
 
 aucHist A histogram of the AUCs across replications, if applicable.
+
+For repeated fits, \code{multiple} contains a row for each selected
+marker and weight combination, with its selection frequency. Summing over
+the two signs gives the total number of selections for a marker.
+For Welch fits, \code{logPValue} gives one natural-log p-value per replication.
 }
 \description{
 Runs Coarse Approximation Linear Function on a random subset of the data provided, resulting in the same proportion applied to case and control, when applicable.
